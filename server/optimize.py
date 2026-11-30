@@ -18,7 +18,7 @@ excludedCombos: 조합의 활성 변수 합 ≤ 장소 수 − 1 (개선안 10�
 우회 경유지 (#33, nodeCoords가 있을 때): 장소가 한쪽에 몰린 곳(여의도 등)은 어떤 조합이든 거리를 채우려면 되짚어야 해서
 위 후보만으로는 왕복이 남음. 출발지(편도는 중간점) 둘레에 점수 0인 경유지를 만들어(장소 수에 안 셈, 코스당 최대 2개)
 점수 기준선을 넘는 장소 묶음의 가장 짧은 순서에 끼워 넣은 코스도 겹침 비교에 넣음.
-실험(2026-11-24, 9곳): 겹침 중앙값 31% → 20%, 30% 초과 6곳 → 3곳, 점수는 모두 같거나 높음
+벤치(2026-11-30, EC2 47건): 겹침 중앙값 10%(#31) → 6%, 30% 초과 9 → 4건, #31보다 나빠짐 0건, 응답 최대 1070ms
 """
 import itertools
 import json
@@ -42,7 +42,7 @@ WP_SNAP_M = 300           # 길에서 이보다 먼 점(강 한가운데 등)은
 WP_MAX = 2                # 코스당 경유지 최대 수
 WP_SETS = 20              # 경유지를 끼워 볼 장소 묶음 수 (점수 높은 순)
 OSRM_TIMEOUT_S = 1        # OSRM 호출 하나
-OSRM_BUDGET_S = 1.0       # 겹침 계산 전체 (넘으면 그때까지 잰 후보만 비교, 하나도 없으면 솔버 해)
+OSRM_BUDGET_S = 0.5       # 응답 시간 상한 = 솔버 제한 시간 + 이 값 (넘으면 그때까지 잰 후보만 비교, 하나도 없으면 솔버 해). 경유지 없는 후보부터 재므로 모자라면 경유지 후보가 잘림
 SCORE_SCALE = 1000        # penalty는 정수만 받음 (개선안 8장)
 TOLERANCE = 0.1           # 목표 거리 ±10%
 SHORT_PENALTY = 100       # Routing: 하한보다 1m 짧을 때마다 손해. 점수 합(최대 수천)보다 커서 하한을 거의 지킴
@@ -260,7 +260,7 @@ def roundness(pts):
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in ring)) / 2 / per ** 2 if per else 0.0
 
 
-def least_overlap(best, cands, pts, end, loop):
+def least_overlap(best, cands, pts, end, loop, budget_s=OSRM_BUDGET_S):
     """점수 합이 기준(best, 없으면 후보 최고)의 (1 − SCORE_TOL) 이상인 후보 중 실제 경로 겹침이 가장 작은 것 (같으면 점수 높은 쪽).
     best는 항상 먼저 잼. pts: 노드 번호 → [lat, lng], end: 도착지 번호. 반환: (노드 순서, 겹침)"""
     top = best[0] if best else max(c[0] for c in cands)
@@ -273,11 +273,14 @@ def least_overlap(best, cands, pts, end, loop):
         if g >= floor and key not in seen:
             seen.add(key)
             pool.append((g, seq))
+    # 경유지 없는 후보(#31과 같은 목록)를 먼저 재고 경유지 후보는 그 뒤에: 시간 상한에 걸려도 #31보다 나빠지지 않게
+    plain = [c for c in pool if max(c[1], default=0) <= end][:MAX_ROUTES]
+    via = [c for c in pool if max(c[1], default=0) > end][:MAX_ROUTES]
     ex = ThreadPoolExecutor(8)
-    futs = {ex.submit(osrm_overlap, path(c[1])): c for c in pool[:MAX_ROUTES]}
-    done, _ = wait(futs, timeout=OSRM_BUDGET_S)        # 전체 시간 상한: 그 안에 잰 후보만 비교
+    futs = {ex.submit(osrm_overlap, path(c[1])): c for c in plain + via}   # 8개 스레드가 넣은 순서대로 처리
+    done, _ = wait(futs, timeout=budget_s)             # 시간 상한: 그 안에 잰 후보만 비교
     ex.shutdown(wait=False, cancel_futures=True)
-    measured = [(futs[f], f.result()) for f in done if f.exception() is None]
+    measured = [(c, f.result()) for f, c in futs.items() if f in done and f.exception() is None]   # 넣은 순서: 같으면 앞 순위
     if not measured:
         raise TimeoutError(f"{len(futs)}개 중 겹침을 잰 후보가 없음")
     (g, seq), ov = min(measured, key=lambda z: (round(z[1], 2), -z[0][0]))
@@ -289,6 +292,15 @@ def solve(target_km, max_places, time_limit_ms, place_ids, scores, dist, exclude
     반환: (found, 방문 순서 placeIds, 총 거리 m, 겹침 비율 또는 None, stops)
     stops: 방문 순서대로 {"type": "PLACE", "placeId"} 또는 {"type": "WAYPOINT", "lat", "lng"}"""
     t0 = time.perf_counter()
+    def with_waypoints():
+        wps = make_waypoints(coords, target_km)
+        return extend(dist, coords, wps), [*coords, *wps]
+
+    prep = None
+    if coords is not None:                                   # 경유지·거리표는 솔버 결과와 무관해서 솔버가 도는 동안 받아 둠
+        ex = ThreadPoolExecutor(1)
+        prep = ex.submit(with_waypoints)
+        ex.shutdown(wait=False)
     first = routing_solve(target_km, max_places, round(time_limit_ms * ROUTING_SHARE), place_ids, scores, dist, excluded)
     lo, hi = bounds(target_km)
     n = len(place_ids)
@@ -316,8 +328,7 @@ def solve(target_km, max_places, time_limit_ms, place_ids, scores, dist, exclude
     bans = [{idx[p] for p in c} for c in excluded if usable(c, idx)]
     pts, D = list(coords), dist
     try:                                                     # 경유지가 안 되면 장소만으로 (#31 방식)
-        wps = make_waypoints(coords, target_km)
-        D, pts = extend(dist, coords, wps), [*coords, *wps]
+        D, pts = prep.result()
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         log.warning("경유지 생성 실패, 장소만 사용: %s", e)
     wp_ids = list(range(n + 2, len(pts)))
@@ -327,7 +338,8 @@ def solve(target_km, max_places, time_limit_ms, place_ids, scores, dist, exclude
     if not head and not cands:
         return not_found
     try:
-        seq, ov = least_overlap(head, cands, pts, n + 1, coords[0] == coords[-1])
+        left_s = time_limit_ms / 1000 + OSRM_BUDGET_S - (time.perf_counter() - t0)
+        seq, ov = least_overlap(head, cands, pts, n + 1, coords[0] == coords[-1], max(0.1, left_s))
     except (OSError, ValueError, KeyError, IndexError) as e:   # OSRM 연결·응답 문제: 코스는 그대로 줌
         log.warning("겹침 계산 실패, 솔버 해 사용: %s", e)
         return places_only(best) if best else not_found

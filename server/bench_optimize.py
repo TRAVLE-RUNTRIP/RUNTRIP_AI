@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from server import optimize
 from server.app import app
 
-OSRM = "http://127.0.0.1:5000"
+OSRM = optimize.OSRM               # OSRM_URL 환경 변수 (기본 127.0.0.1:5000)
 TOP = 40
 STARTS = {"시청": (37.5663, 126.9779), "홍대입구": (37.5572, 126.9245), "강남역": (37.4979, 127.0276),
           "잠실": (37.5133, 127.1002), "여의도": (37.5284, 126.9328), "서울숲": (37.5444, 127.0374),
@@ -125,6 +125,7 @@ if __name__ == "__main__":
         optimize.OSRM_TIMEOUT_S, optimize.OSRM_BUDGET_S = 10, 30
     opt_same = opt_total = 0
     rows, n, loop = [], 0, []
+    t0 = time.perf_counter()
     with TestClient(app) as c:
         for name, s in STARTS.items():
             for km in TARGETS:
@@ -132,7 +133,9 @@ if __name__ == "__main__":
                     e = s if kind == "LOOP" else one_way_end(s, km)
                     prefs, night = PREFS[n % len(PREFS)], n % 2 == 1
                     n += 1
+                    print(f"[{n}/48] {name} {kind} {km}km ... ", end="", flush=True)
                     out = run_case(c, s, e, km, prefs, night)
+                    print(f"{time.perf_counter() - t0:.0f}s", flush=True)
                     if out is None:
                         rows.append((name, kind, km, 0, None, [], None))
                         continue

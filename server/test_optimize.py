@@ -95,12 +95,12 @@ def main(c):
         r = c.post("/optimize", json={**body(["A"], [0.9]), "nodeCoords": one}).json()
         assert r["found"] and r["orderedPlaceIds"] == ["A"] and r["totalKm"] == 5.4, r
         assert [x["type"] for x in r["stops"]] in (["PLACE", "WAYPOINT"], ["WAYPOINT", "PLACE"]), r
-        # 2) 점수가 같으면 겹침이 적은 쪽: A+C+D(4.6km, 겹침 0.9)에 경유지(−200m)를 넣은 5.0km 코스가 겹침 0.05
+        # 2) 점수가 같으면 겹침이 적은 쪽: A+C+D·A+D+F(2.47, 겹침 0.9)에 경유지(−200m)를 넣은 5.0km 코스가 겹침 0.05
         optimize.make_waypoints = lambda coords, km: [W(-200)]
         wp = W(-200)
         optimize.osrm_overlap = lambda pts: 0.05 if wp in pts else fake.get(frozenset(names[q] for q in pts[1:-1]), 0.5)
         r = c.post("/optimize", json=req).json()
-        assert r["found"] and set(r["orderedPlaceIds"]) == set("ACD") and r["overlapRatio"] == 0.05 and r["totalKm"] == 5.0, r
+        assert r["found"] and set(r["orderedPlaceIds"]) in (set("ACD"), set("ADF")) and r["overlapRatio"] == 0.05 and r["totalKm"] == 5.0, r
         assert sum(x["type"] == "WAYPOINT" for x in r["stops"]) == 1, r
         # 3) 경유지 코스가 더 나쁘면 쓰지 않음 (지금 방식보다 나빠지지 않음)
         optimize.osrm_overlap = lambda pts: 0.99 if wp in pts else fake.get(frozenset(names[q] for q in pts[1:-1]), 0.5)
@@ -113,7 +113,13 @@ def main(c):
         optimize.osrm_overlap = lambda pts: fake.get(frozenset(names[q] for q in pts[1:-1]), 0.5)
         r = c.post("/optimize", json=req).json()
         assert set(r["orderedPlaceIds"]) == set("BEF") and r["overlapRatio"] == 0.1, r
-        print("우회 경유지: 거리 채우기·겹침 적은 쪽·나빠지지 않음·실패 대체 확인")
+        # 5) 경유지 후보 점수가 더 높아도 경유지 없는 후보는 따로 잼 (MAX_ROUTES 1이어도 #31 후보가 빠지지 않음)
+        cap, optimize.MAX_ROUTES = optimize.MAX_ROUTES, 1
+        optimize.osrm_overlap = lambda pts: 0.5 if (9.0, 9.0) in pts else 0.0
+        seq, ov = optimize.least_overlap(None, [(1.0, (1, 3)), (0.99, (1,))], [(0, 0), (1.0, 1.0), (0, 0), (9.0, 9.0)], 2, True)
+        optimize.MAX_ROUTES = cap
+        assert seq == (1,) and ov == 0.0, (seq, ov)
+        print("우회 경유지: 거리 채우기·겹침 적은 쪽·나빠지지 않음·실패 대체·#31 후보 먼저 확인")
     finally:
         optimize.osrm_overlap, optimize.make_waypoints, optimize.extend = real, real_wp, real_ext
     # 겹침 계산: 1→2→3→2→1 (같은 길 왕복 전부) / 1→2→3 + 3→4 (겹침 없음)
