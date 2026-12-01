@@ -29,7 +29,7 @@ python poc/train.py --loss A --lr 1e-3 --dropout 0.1 --seed 0
 
 | 파일 | 내용 | 수정 |
 |---|---|---|
-| `embed_kure.py` | 장소 개요·취향 문장 임베딩. `PREF_QUERY`는 팀 확정 필요 | 공통 |
+| `embed_kure.py` | 장소 개요·취향 문장 임베딩 (`PREF_QUERY` 확정) | 공통 |
 | `features.py` | 피처 10개 + 패딩(최대 20) + mask | 공통 |
 | `evaluate.py` | NDCG@5, HitRate@5(2점 이상), 취향 일치율@5, 규칙 기준선 | 공통 |
 | `model.py` | `Scorer` MLP | 공통 |
@@ -40,11 +40,14 @@ python poc/train.py --loss A --lr 1e-3 --dropout 0.1 --seed 0
 
 `kure_sim`(고른 취향 중 max), 카테고리 one-hot 3개, `night_spot`, `detour_ratio`(= detour_km ÷ 목표거리), `is_night`, 고른 취향 multi-hot 3개
 
-## 팀 확정 필요
+## 확정 값 (#2)
 
-- `evaluate.py` `EXCLUDE_NO_POSITIVE`: 2점 이상 장소가 없는 쿼리를 HitRate에서 제외(기본) vs 0점
-- `evaluate.py` `W_MATCH`, `W_DETOUR`: 규칙 기준선 가중치 (정한 뒤 바꾸지 않기)
-- `embed_kure.py` `PREF_QUERY`: 취향 문장
+#6 최종 학습·test 평가(기준선 NDCG@5 0.716 · 모델 0.758)와 서빙 모델이 이 값으로 만들어져 확정. 바꾸면 재임베딩·재학습·재평가가 필요해요.
+
+- `evaluate.py` `EXCLUDE_NO_POSITIVE = True`: 2점 이상 장소가 없는 쿼리는 HitRate에서 제외
+- `evaluate.py` `W_MATCH = W_DETOUR = 0.3`: 규칙 기준선 가중치
+- `embed_kure.py` `PREF_QUERY`: 취향 문장 3개 (Notion '장소 추천 동작 원리' 2장)
+- 개요 없는 장소(1곳, 청담도로공원)는 '이름. 카테고리'로 임베딩
 
 ## 진행 규칙 (PoC 문서 4장)
 
