@@ -9,7 +9,7 @@ import pandas as pd
 
 DIR = Path(__file__).resolve().parent.parent / "safety"
 sys.path.insert(0, str(DIR))              # safety.py가 같은 폴더의 segment_stats를 불러옴
-from safety import WALK_WARN, SafetyIndex  # noqa: E402
+from safety import SafetyIndex  # noqa: E402
 
 
 def load_index():
@@ -45,5 +45,5 @@ def grade(index, path, night):
     return {"score": r["score"], "level": r["level"], "coverage": r["coverage"], "estimated": r["estimated"],
             "hasLowSegment": any(s["grade"] == "적음" for s in r["segments"]),
             "segments": to_indices(cum_m(path), r["segments"]),
-            # ponytail: 보행 환경 경고는 FE(노종원)와 표시 방식이 정해질 때까지 뺌. 정해지면 이 거르기를 지우고 B4에 walk 필드 추가
-            "warnings": [w for w in r["warnings"] if not w.endswith(tuple(WALK_WARN.values()))]}
+            # 보행 경고(계단·인도 없음·비포장)도 같은 목록에 (#37). walk_score·walk_segments는 기준 미검증이라 응답에 넣지 않음
+            "warnings": r["warnings"]}

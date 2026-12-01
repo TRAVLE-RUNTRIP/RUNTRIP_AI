@@ -10,7 +10,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from server.app import app
-from server.safety_course import WALK_WARN, to_indices
+from server.safety_course import grade, to_indices
 
 
 def line(lat0, lng0, lat1, lng1, n):
@@ -26,6 +26,17 @@ def check_indices():
     assert to_indices(cum, first_short) == [{"fromIndex": 0, "toIndex": 4, "grade": "많음"}]
 
 
+def check_walk_warnings():
+    """보행 경고(계단 등)가 조명 안내와 함께 warnings로 그대로 나가고, walk 필드는 응답에 없음 (#37)"""
+    class Fake:
+        def grade_course(self, coords, night):
+            return {"score": 90, "level": "좋음", "coverage": 0.5, "estimated": 0.5,
+                    "segments": [{"start_m": 0, "end_m": 200, "grade": "많음"}],
+                    "warnings": ["0.1~0.2km 구간(100m)은 계단이 있어요"], "walk_score": 80, "walk_segments": []}
+    r = grade(Fake(), line(37.57, 126.98, 37.57, 126.9822, 3), night=True)
+    assert r["warnings"] == ["0.1~0.2km 구간(100m)은 계단이 있어요"] and "walk_score" not in r, r
+
+
 def check_course(c, path, night=True):
     r = c.post("/safety", json={"path": path, "isNight": night})
     assert r.status_code == 200, r.text
@@ -35,7 +46,6 @@ def check_course(c, path, night=True):
     assert s[0]["fromIndex"] == 0 and s[-1]["toIndex"] == len(path) - 1, s
     assert all(x["fromIndex"] < x["toIndex"] for x in s) and all(a["toIndex"] == b2["fromIndex"] for a, b2 in zip(s, s[1:])), s
     assert b["hasLowSegment"] == any(x["grade"] == "적음" for x in s)
-    assert not any(w.endswith(tuple(WALK_WARN.values())) for w in b["warnings"]), b["warnings"]   # 보행 경고는 아직 안 냄
     return b
 
 
@@ -50,6 +60,7 @@ def errors(c):
 
 if __name__ == "__main__":
     check_indices()
+    check_walk_warnings()
     with TestClient(app) as c:
         jongno = line(37.5700, 126.9770, 37.5710, 127.0100, 120)            # 종로 따라 약 2.9km
         b = check_course(c, jongno)
