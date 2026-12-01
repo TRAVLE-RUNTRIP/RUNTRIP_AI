@@ -1,5 +1,5 @@
 """/reasons 점검 (Gemini 없이 가짜 응답으로). 레포 루트에서  python -m server.test_reasons
-1) 근거 검증: 받지 않은 근거·개요에 없는 숫자·근거 없는 야경·너무 긴 문장 → reason null
+1) 근거 검증: 받은 근거를 하나도 안 씀·개요에 없는 숫자·근거 없는 야경·너무 긴 문장 → reason null (받지 않은 근거는 버리고 받은 근거만 남김)
 2) 요청에 없는 장소는 응답에 안 나오고, Gemini가 빠뜨린 장소는 null, 응답은 요청 순서
 3) Gemini 실패(키 없음·응답 형식 오류) → 502 REASON_FAILED, 요청 오류 → 400
 실제 Gemini로 보려면 GEMINI_API_KEY를 설정하고  python -m server.test_reasons --live"""
@@ -59,6 +59,11 @@ def main(c):
     assert one("C", "밤에도 물길을 따라 달리기 좋아요", ["취향 유사도 높음"], night=False) is None
     assert one("C", "물길에 불빛이 비쳐 예뻐요", ["취향 유사도 높음"]) is None              # 근거 없는 밤 풍경
     assert one("A", "야경이 아름다워요", ["취향 유사도 높음"]) is None                      # night_spot을 받았어도 안 썼다고 함
+    # 받은 근거에 개요 문구를 덧붙여 적어도 받은 근거만 남기고 통과, 응답에도 받은 근거만 (#41)
+    fake([{"placeId": "A", "reason": "돌담을 따라 조명이 이어진 길이에요", "usedEvidence": ["night_spot", "돌담길 조명"]}])
+    out = c.post("/reasons", json=BODY).json()["reasons"][0]
+    assert out["reason"] and out["usedEvidence"] == ["night_spot"], out
+    assert one("A", "돌담길 야경이 예뻐요", ["취향 유사도 높음", "돌담길 야경"]) is None        # 덧붙인 문구로는 night_spot을 대신 못 함
 
     # 형식만 이상한 장소는 그 장소만 null, 응답 전체가 이상하면 502
     fake([{"placeId": ["A"], "reason": "x", "usedEvidence": ["night_spot"]},
