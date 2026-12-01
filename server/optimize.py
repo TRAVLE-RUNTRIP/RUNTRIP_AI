@@ -168,11 +168,24 @@ def overlap_of(legs):
     return sum(d for k, d in segs if count[k] > 1) / total if total else 0.0
 
 
+LEGS = {}                 # (출발 좌표, 도착 좌표) → OSRM leg. 요청 사이에도 공유 (장소 좌표는 고정, 후보끼리 구간을 많이 나눠 씀)
+LEGS_MAX = 10_000         # ponytail: 넘으면 통째로 비움 (구간 평균 노드 100개 가정 시 약 60MB). 자주 비워지면 LRU로
+
+
 def osrm_overlap(pts):
-    url = (f"{OSRM}/route/v1/foot/" + ";".join(f"{lng:.6f},{lat:.6f}" for lat, lng in pts)
-           + "?overview=false&steps=false&annotations=nodes,distance")
-    with urllib.request.urlopen(url, timeout=OSRM_TIMEOUT_S) as r:
-        return overlap_of(json.load(r)["routes"][0]["legs"])
+    """pts 순서로 걷는 경로의 겹침. 모든 구간이 캐시에 있으면 OSRM을 안 부름, 하나라도 없으면 전체 경로 한 번 받아 구간별로 저장.
+    A→B 구간은 앞뒤 경유점과 무관해야 함 (continue_straight=false로 경유점에서 방향을 이어받지 않게)"""
+    keys = [(f"{a[1]:.6f},{a[0]:.6f}", f"{b[1]:.6f},{b[0]:.6f}") for a, b in zip(pts, pts[1:])]
+    legs = [LEGS.get(k) for k in keys]                  # get: 다른 요청이 비우는 중이어도 KeyError 없음
+    if None in legs:
+        url = (f"{OSRM}/route/v1/foot/" + ";".join([keys[0][0], *(k[1] for k in keys)])
+               + "?overview=false&steps=false&continue_straight=false&annotations=nodes,distance")
+        with urllib.request.urlopen(url, timeout=OSRM_TIMEOUT_S) as r:
+            legs = json.load(r)["routes"][0]["legs"]
+        if len(LEGS) > LEGS_MAX:
+            LEGS.clear()
+        LEGS.update(zip(keys, legs))
+    return overlap_of(legs)
 
 
 def alternatives(max_places, n, w, dist, bans, lo, hi):
