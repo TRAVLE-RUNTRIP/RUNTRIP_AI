@@ -11,13 +11,13 @@ import numpy as np
 DATA = Path(__file__).parent.parent / "data"
 K = 5
 HIT_MIN_REL = 2              # HitRate: 상위 K개 안에 이 점수 이상 장소가 있으면 적중
-EXCLUDE_NO_POSITIVE = True   # 2점 이상 장소가 없는 쿼리는 HitRate에서 제외 (팀 확정 필요)
+EXCLUDE_NO_POSITIVE = True   # 2점 이상 장소가 없는 쿼리는 HitRate에서 제외 (확정: #6 test 평가에 사용)
 SPLITS = ["train", "valid", "test"]
 
 # 피처 열 번호 (features.FEATURES 순서)
 SIM, CAT_TOUR, CAT_NATURE, CAT_ETC, NIGHT_SPOT, DETOUR, IS_NIGHT, PREF_NIGHT, PREF_TOUR, PREF_NATURE = range(10)
 
-# 규칙 기준선 가중치 (팀 확정 필요, 정한 뒤에는 바꾸지 않기)
+# 규칙 기준선 가중치 (확정: #6 test 평가에 사용, 바꾸지 않기)
 W_MATCH, W_DETOUR = 0.3, 0.3
 
 

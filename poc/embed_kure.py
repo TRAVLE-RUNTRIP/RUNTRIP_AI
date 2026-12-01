@@ -12,7 +12,7 @@ from sentence_transformers import SentenceTransformer
 DATA = Path(__file__).parent.parent / "data"
 OUT = DATA / "kure"
 PREFS = ["야경", "관광 명소", "자연·공원"]
-# 버튼 → KURE에 넣을 문장 (Notion '장소 추천 동작 원리' 2장 초안, 팀 확정 필요)
+# 버튼 → KURE에 넣을 문장 (Notion '장소 추천 동작 원리' 2장). 확정: #6 최종 학습·test 평가와 서빙 모델에 사용, 바꾸면 재임베딩·재학습 필요
 PREF_QUERY = {
     "야경": "밤에 조명과 야경이 아름다운 곳",
     "관광 명소": "유명한 랜드마크와 볼거리가 많은 관광 명소",
