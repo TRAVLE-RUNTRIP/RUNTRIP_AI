@@ -100,6 +100,8 @@ def make_reasons(preferences, is_night, places):
         r = got.get(p.placeId, {})
         used = r.get("usedEvidence")
         used = used if isinstance(used, list) and all(isinstance(u, str) for u in used) else []
+        # 받은 근거만 남김: Gemini가 개요 문구를 근거처럼 덧붙여 적으면 사실인 문장도 통째로 탈락함 (#41, 야경 명소 3곳 코스 40% 탈락)
+        used = [u for u in used if u in p.evidence]
         ok = p.placeId in got and check(r.get("reason"), used, p, is_night) is None
         res.append({"placeId": p.placeId, "reason": r["reason"].strip() if ok else None, "usedEvidence": used if ok else []})
     return res
