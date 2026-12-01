@@ -9,4 +9,5 @@
 !safety/서울_도로.parquet
 !safety/서울_보안등.csv
 !safety/서울_구경계.geojson
+!safety/한강공원.geojson
 **/__pycache__

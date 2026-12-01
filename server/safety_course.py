@@ -13,7 +13,8 @@ from safety import SafetyIndex  # noqa: E402
 
 
 def load_index():
-    return SafetyIndex(gpd.read_parquet(DIR / "서울_도로.parquet"), pd.read_csv(DIR / "서울_보안등.csv", encoding="utf-8-sig"))
+    return SafetyIndex(gpd.read_parquet(DIR / "서울_도로.parquet"), pd.read_csv(DIR / "서울_보안등.csv", encoding="utf-8-sig"),
+                       gpd.read_file(DIR / "한강공원.geojson"))   # 한강공원 안은 '자료없음' (#39, build_hangang.py)
 
 
 def cum_m(path):

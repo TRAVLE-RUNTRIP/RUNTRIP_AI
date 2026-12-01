@@ -83,8 +83,9 @@ def score_of(segs, weight):
 
 
 class SafetyIndex:
-    def __init__(self, edges, lamps):
-        """edges: EPSG:4326 GeoDataFrame(highway 열), lamps: 위도·경도(·관리기관명) 열이 있는 DataFrame"""
+    def __init__(self, edges, lamps, no_data=None):
+        """edges: EPSG:4326 GeoDataFrame(highway 열), lamps: 위도·경도(·관리기관명) 열이 있는 DataFrame,
+        no_data: 보안등 자료가 있는 구 안이라도 조명을 판정하지 않을 영역 GeoDataFrame (한강공원: 공원 조명이 자료에 없어 '적음'으로 잘못 나옴, #39)"""
         e = edges.to_crs(5179).reset_index(drop=True)
         # OSMnx는 합쳐진 구간의 서로 다른 태그를 리스트로 줌 → "no"가 하나라도 있으면 추정하지 않음
         lit = e["lit"].apply(lambda v: "no" if isinstance(v, list) and "no" in v else str(v)) if "lit" in e else ""
@@ -92,6 +93,8 @@ class SafetyIndex:
         self.big = e.loc[is_big & (lit != "no"), ["geometry"]]
         self.lamps = lamp_points(lamps)
         self.hull = data_area(self.lamps)             # 밖은 '자료없음': 어두움으로 보지 않고 점수에서도 뺌
+        if no_data is not None and len(no_data):
+            self.hull = self.hull.difference(no_data.to_crs(5179).union_all())
         tags = e.reindex(columns=["highway", "surface", "sidewalk", "sidewalk:both"])   # 없는 태그 열은 빈 값 (OSMnx 기본 설정엔 sidewalk·surface 없음)
         tags = tags.astype(object).where(tags.notna(), None)   # parquet의 빈 값(pd.NA)은 비교하면 오류 → None
         self.walk = gpd.GeoDataFrame({"grade": [walk_grade(*t) for t in tags.itertuples(index=False)]}, geometry=e.geometry, crs=5179)

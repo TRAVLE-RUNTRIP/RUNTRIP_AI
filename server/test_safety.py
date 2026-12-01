@@ -65,6 +65,8 @@ if __name__ == "__main__":
         jongno = line(37.5700, 126.9770, 37.5710, 127.0100, 120)            # 종로 따라 약 2.9km
         b = check_course(c, jongno)
         assert b["score"] is not None and b["level"] in {"좋음", "보통", "주의"}, b
+        park = check_course(c, line(37.52567, 126.93557, 37.52567, 126.93657, 10))   # 여의도한강공원 안 약 90m (#39)
+        assert "적음" not in {x["grade"] for x in park["segments"]} and "자료없음" in {x["grade"] for x in park["segments"]}, park
         busan = check_course(c, line(35.1580, 129.1600, 35.1600, 129.1800, 50))   # 해운대: 보안등·도로 자료 밖
         assert busan["score"] is None and busan["level"] is None and {x["grade"] for x in busan["segments"]} == {"자료없음"}, busan
         errors(c)
