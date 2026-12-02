@@ -47,6 +47,7 @@ class Scorer:
         with open(path, encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         self.index = {r["place_id"]: i for i, r in enumerate(rows)}
+        self.names = {r["place_id"]: r["title"] for r in rows}      # /optimize가 같은 장소(덕수궁 / 덕수궁 돌담길)를 가릴 때 씀
         self.sims = np.array([[float(r[f"sim_{p}"]) for p in PREFS] for r in rows], np.float32)
         self.cats = np.array([[float(r["category"] == c) for c in CATS] for r in rows], np.float32)
         self.night = np.array([float(r["night_spot"]) for r in rows], np.float32)

@@ -57,6 +57,18 @@ def main(c):
     r = c.post("/optimize", json=body(["D", "B"], [0.9, -0.5], km=5)).json()
     assert r["found"] and r["orderedPlaceIds"] == ["B"] and r["totalKm"] == 4.8, r
 
+    # 같은 장소 (#45): G는 A와 같은 좌표(거리 0). 둘 다 넣으면 A+G+C 4.6km 점수 합 2.62로 A+C+D(2.47)보다 높지만 같이 안 나옴
+    POS["G"] = POS["A"]
+    r = c.post("/optimize", json=body([*ids, "G"], [*scores, 0.90])).json()
+    assert r["found"] and not {"A", "G"} <= set(r["orderedPlaceIds"]) and 4.5 <= r["totalKm"] <= 5.5, r
+    # 이름이 포함 관계면 걸어서 1km까지 같은 곳 (덕수궁 / 돌담길은 걸어서 661m), 이름이 달라도 50m 안이면 같은 곳
+    d = [[0, 1, 1, 1, 0], [1, 0, 661, 40, 1], [1, 661, 0, 600, 1], [1, 40, 600, 0, 1], [0, 1, 1, 1, 0]]
+    names = {"P": "덕수궁", "Q": "덕수궁 돌담길", "R": "[K드라마 촬영지] 갤러리"}
+    assert optimize.same_place_pairs(["P", "Q", "R"], d, names) == [["P", "Q"], ["P", "R"]]
+    d[1][2] = d[2][1] = 1200
+    assert optimize.same_place_pairs(["P", "Q", "R"], d, names) == [["P", "R"]]
+    print("같은 장소 두 곳이 한 코스에 안 나옴:", r["orderedPlaceIds"])
+
     # 답이 없음: 가장 먼 장소를 왕복해도 목표의 90%에 못 미침
     r = c.post("/optimize", json=body(["D"], [0.9], km=10)).json()
     assert r == {"found": False, "orderedPlaceIds": [], "totalKm": None, "overlapRatio": None, "stops": []}, r

@@ -245,7 +245,7 @@ def optimize(req: OptimizeRequest):
     """B2. 목표 거리 ±10% 안에서 점수 합이 최대인 장소 조합·순서 (OR-Tools). 못 찾으면 found = false"""
     t = time.perf_counter()
     found, order, total_m, ov, stops = solve(req.targetKm, req.maxPlaces, req.timeLimitMs, req.placeIds, req.scores,
-                                             req.distanceMatrixM, req.excludedCombos, req.nodeCoords)
+                                             req.distanceMatrixM, req.excludedCombos, req.nodeCoords, state["scorer"].names)
     # BE가 nodeCoords를 보내는지(왕복 줄이기·경유지가 켜졌는지)와 품질·시간을 로그로 확인 (통합 테스트)
     log.info("optimize %.0fms target=%.1fkm places=%d excluded=%d nodeCoords=%s found=%s stops=%d waypoints=%d overlap=%s",
              (time.perf_counter() - t) * 1000, req.targetKm, len(req.placeIds), len(req.excludedCombos), req.nodeCoords is not None,
