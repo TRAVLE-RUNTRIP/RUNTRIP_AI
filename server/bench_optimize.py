@@ -4,6 +4,7 @@ BE가 할 일을 흉내 냄: 후보 범위(직선거리 합 ≤ 목표 ÷ 1.3) �
 확인: 해를 찾는 비율, 응답 시간, 총 거리 ±10%, maxPlaces, excludedCombos(다시 만들기 3번), 실제 경로 거리,
       같은 길 왕복 줄이기(예전 · #31 겹침 비교 · #33 우회 경유지: 첫 코스의 겹침 비율과 점수 합 손실)
 --exact: 3·5km는 모든 조합·순서를 계산(완전 탐색)해 점수 합이 최적인지도 확인
+--no-same: 같은 장소 규칙(#45)을 끄고 비교 (같은 장소 쌍이 들어간 코스를 셈, 켜면 0건이어야 함)
 """
 import itertools, sys
 import csv, json, math, time, urllib.request
@@ -15,6 +16,8 @@ from server import optimize
 from server.app import app
 
 OSRM = optimize.OSRM               # OSRM_URL 환경 변수 (기본 127.0.0.1:5000)
+same_of = optimize.same_place_pairs   # --no-same으로 솔버 쪽을 꺼도 확인은 진짜 규칙으로
+dup_courses = []
 TOP = 40
 STARTS = {"시청": (37.5663, 126.9779), "홍대입구": (37.5572, 126.9245), "강남역": (37.4979, 127.0276),
           "잠실": (37.5133, 127.1002), "여의도": (37.5284, 126.9328), "서울숲": (37.5444, 127.0374),
@@ -97,6 +100,10 @@ def check(km, ids, m, body, rounds, s, e):
             assert abs(sum(m[a][b] for a, b in zip(seq, seq[1:])) / 1000 - res["totalKm"]) < 0.01, res
         assert km * 0.9 <= res["totalKm"] <= km * 1.1, (km, res["totalKm"])
         assert 1 <= len(res["orderedPlaceIds"]) <= body["maxPlaces"]
+        same = same_of(ids, m, {p: places[p]["title"] for p in ids})   # 같은 장소 두 곳이 같이 나오면 안 됨 (#45)
+        hit = [pr for pr in same if set(pr) <= set(res["orderedPlaceIds"])]
+        assert not hit or "--no-same" in sys.argv, (hit, res)
+        dup_courses.append(bool(hit))
         for prev in seen:                                   # 이미 보여준 조합의 장소가 모두 다시 들어가면 안 됨
             assert not set(prev) <= set(res["orderedPlaceIds"]), (prev, res)
         seen.append(res["orderedPlaceIds"])
@@ -123,6 +130,8 @@ if __name__ == "__main__":
     exact = "--exact" in sys.argv
     if "--slow-osrm" in sys.argv:       # SSH 터널 등 먼 OSRM: 시간 상한을 늘려 품질(겹침·점수)만 비교. 응답 시간은 EC2 안에서 따로 잼
         optimize.OSRM_TIMEOUT_S, optimize.OSRM_BUDGET_S = 10, 30
+    if "--no-same" in sys.argv:
+        optimize.same_place_pairs = lambda *a: []
     opt_same = opt_total = 0
     rows, n, loop = [], 0, []
     t0 = time.perf_counter()
@@ -183,5 +192,6 @@ if __name__ == "__main__":
               f"30% 초과 {sum(v > 0.3 for v in before)} → {sum(v > 0.3 for v in middle)} → {sum(v > 0.3 for v in after)}건, "
               f"#31보다 나빠짐 {sum(a > b + 0.005 for a, b in zip(after, middle))}건, 경유지 쓴 코스 {sum(used)}건")
         print(f"  점수 합 손실(예전 대비) 중앙값 {med(loss):.1%}·최대 {max(loss):.1%}, 응답 중앙값 {med(ms):.0f}ms·최대 {max(ms):.0f}ms")
+    print(f"같은 장소 쌍이 들어간 코스 (다시 만들기 포함): {sum(dup_courses)}/{len(dup_courses)}")
     if exact:
         print(f"3·5km 완전 탐색 최적과 같음: {opt_same}/{opt_total} (답이 없는 경우는 양쪽 다 -1로 같음)")

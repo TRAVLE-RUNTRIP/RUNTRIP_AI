@@ -19,12 +19,17 @@ excludedCombos: 조합의 활성 변수 합 ≤ 장소 수 − 1 (개선안 10�
 위 후보만으로는 왕복이 남음. 출발지(편도는 중간점) 둘레에 점수 0인 경유지를 만들어(장소 수에 안 셈, 코스당 최대 2개)
 점수 기준선을 넘는 장소 묶음의 가장 짧은 순서에 끼워 넣은 코스도 겹침 비교에 넣음.
 벤치(2026-11-30, EC2 47건): 겹침 중앙값 10%(#31) → 6%, 30% 초과 9 → 4건, #31보다 나빠짐 0건, 응답 최대 1070ms
+
+같은 장소 (#45): TourAPI 세부 장소는 큰 장소 좌표를 그대로 가져(올림픽공원 / 들꽃마루 / 피크닉장) 거리표상 0m라,
+넣어도 거리는 그대로이고 점수만 올라 이런 조합이 뽑힘. 걸어서 SAME_M 안이거나, 이름이 포함 관계이고 SAME_NAME_M 안인 두 장소는
+excludedCombos처럼 '둘 다 넣지 않음'으로 더함 (두 솔버·겹침 후보 모두 적용)
 """
 import itertools
 import json
 import logging
 import math
 import os
+import re
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -49,6 +54,9 @@ SHORT_PENALTY = 100       # Routing: 하한보다 1m 짧을 때마다 손해. �
 TIE_BREAK_M = 100         # Routing: 거리 보조 비용 100m당 1. 점수보다 훨씬 작아 같은 점수면 덜 돌아가는 순서
 ROUTING_SHARE = 0.3       # 제한 시간 중 Routing 몫 (500ms면 150ms), 나머지는 CP-SAT
 MARGIN_MS = 30            # 결과 정리·응답에 남기는 시간
+SAME_M = 50               # 걸어서 이 거리 안인 두 장소는 같은 곳 (서빙 후보 직선 50m 안 146쌍: 같은 좌표 82쌍 + 같은 건물·골목 갤러리 등)
+SAME_NAME_M = 1000        # 이름이 포함 관계면 걸어서 이 거리 안까지 같은 곳 (덕수궁 / 덕수궁 돌담길: 직선 187m인데 궁 안을 못 지나 걸어서 661m,
+                          # 경복궁 / 경복궁 건청궁 직선 805m. 직선 1km 안 이름 포함 쌍은 거의 같은 궁·산·공원의 일부)
 
 
 def bounds(target_km):
@@ -69,6 +77,18 @@ def penalties(scores):
 def usable(combo, pos):
     """이번 후보에 없는 장소가 섞인 조합은 나올 수 없어 무시"""
     return bool(combo) and all(p in pos for p in combo)
+
+
+def same_place_pairs(place_ids, dist, names=None):
+    """한 코스에 같이 넣지 않을 두 장소 [[a, b], ...]. names: placeId → 이름 (없는 장소는 거리로만 판단)"""
+    key = lambda p: re.sub(r"\(.*?\)|\[.*?\]|\s", "", (names or {}).get(p, ""))   # [K드라마 촬영지]·(서울)·공백 무시
+    out = []
+    for i, j in itertools.combinations(range(1, len(place_ids) + 1), 2):
+        d = min(dist[i][j], dist[j][i])
+        a, b = sorted((key(place_ids[i - 1]), key(place_ids[j - 1])), key=len)
+        if d <= SAME_M or (len(a) >= 2 and a in b and d <= SAME_NAME_M):
+            out.append([place_ids[i - 1], place_ids[j - 1]])
+    return out
 
 
 def routing_solve(target_km, max_places, time_ms, place_ids, scores, dist, excluded):
@@ -300,11 +320,13 @@ def least_overlap(best, cands, pts, end, loop, budget_s=OSRM_BUDGET_S):
     return seq, ov
 
 
-def solve(target_km, max_places, time_limit_ms, place_ids, scores, dist, excluded=(), coords=None):
+def solve(target_km, max_places, time_limit_ms, place_ids, scores, dist, excluded=(), coords=None, names=None):
     """dist: (n+2)×(n+2) 정수 m. coords: dist와 같은 순서의 [lat, lng] (있으면 같은 길 왕복을 줄이고 우회 경유지를 씀)
+    names: placeId → 장소 이름 (같은 장소 판단, #45)
     반환: (found, 방문 순서 placeIds, 총 거리 m, 겹침 비율 또는 None, stops)
     stops: 방문 순서대로 {"type": "PLACE", "placeId"} 또는 {"type": "WAYPOINT", "lat", "lng"}"""
     t0 = time.perf_counter()
+    excluded = [*excluded, *same_place_pairs(place_ids, dist, names)]
     def with_waypoints():
         wps = make_waypoints(coords, target_km)
         return extend(dist, coords, wps), [*coords, *wps]
