@@ -78,6 +78,9 @@ uvicorn server.app:app --port 8000
 
   - 장소마다 빼면 점수 × 1000만큼 손해(`AddDisjunction`), 거리 상한 목표 × 1.1, 하한 × 0.9, 장소 수 ≤ `maxPlaces`. 점수가 음수인 장소도 점수 합에 그대로 반영(넣을수록 손해)해서, 점수 합을 더 높이거나 거리를 맞출 때만 들어감
   - `excludedCombos`: 이미 보여준 조합의 장소가 모두 다시 들어가지 않게 함 (개선안 10장 "활성 변수 합 ≤ 장소 수 − 1")
+  - 같은 장소 (#45): 걸어서 50m 안이거나, 이름이 포함 관계(괄호·공백 무시)이고 걸어서 1km 안인 두 장소는 한 코스에 같이 넣지 않음 (`excludedCombos`와 같은 방식으로 AI 서버가 더함).
+    TourAPI 세부 장소가 큰 장소 좌표를 그대로 가져(올림픽공원 / 들꽃마루 / 피크닉장) 거리표상 0m라 넣어도 거리는 그대로이고 점수만 올라서, 장소 3곳 중 2곳이 같은 곳인 코스가 뽑혔음.
+    덕수궁 / 덕수궁 돌담길은 직선 187m지만 궁 안을 못 지나 걸어서 661m라 이름 기준은 1km. EC2 벤치 182코스: 같은 장소 코스 15 → 0, 응답 시간 차이 없음 (2026-12-02)
   - 솔버: 제한 시간의 30%는 OR-Tools Routing으로 첫 해, 나머지는 그 해를 힌트로 CP-SAT이 개선 → 점수 합이 큰 쪽.
     Routing만 쓰면 3·5km 32건 중 28건만 최적이고 1건은 해를 놓쳐서 바꿈 (2026-11-06)
   - 요청 오류(`VALIDATION_ERROR` 400): 거리표가 (장소 수 + 2)² 가 아님, `scores` 개수 다름, `placeIds` 중복·50곳 초과, 음수 거리, 범위 밖 값,
@@ -117,7 +120,7 @@ uvicorn server.app:app --port 8000
   - 25m 조각 경계를 가장 가까운 path 점으로 옮기므로, 점 사이에 끼는 아주 짧은 구간은 앞뒤에 합쳐짐 (적음은 100m 이상이라 OSRM 경로에선 남음)
   - 서버 시작 때 `safety/서울_도로.parquet`(OSM 도로 13만 개, `safety/build_roads.py`로 osrm/의 pbf에서 만듦)·`서울_보안등.csv`를 읽음: 약 3초, 메모리 약 270MB 더 씀
   - 요청 오류(`VALIDATION_ERROR` 400): 점 2개 미만·모두 같은 점, 위도·경도 범위 밖, 20,000점 초과
-- 서빙 파일 `server/data/places_serving.csv`: 장소별 카테고리, `night_spot`, 취향 3개와의 KURE 유사도. 서버는 KURE 모델(2.3GB)을 쓰지 않아요.
+- 서빙 파일 `server/data/places_serving.csv`: 장소별 이름(`/optimize` 같은 장소 판단), 카테고리, `night_spot`, 취향 3개와의 KURE 유사도. 서버는 KURE 모델(2.3GB)을 쓰지 않아요.
   `places.csv`나 취향 문장(`poc/embed_kure.py` `PREF_QUERY`)이 바뀌면 다시 만들어요:
   `python poc/embed_kure.py` → `python server/build_serving.py` → `python poc/features.py` → `python -m server.test_recommend`
 - 점검 (`pip install -r server/requirements-dev.txt`)
