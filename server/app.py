@@ -3,6 +3,7 @@ import logging
 import math
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -19,6 +20,12 @@ from server.safety_course import grade, load_index
 from server.scoring import Scorer, UnknownPlace
 
 log = logging.getLogger("runtrip.ai")
+if os.environ.get("LOG_LEVEL"):           # uvicorn은 자기 로거만 설정해서 INFO가 안 보임. Compose는 INFO (요청별 /optimize 한 줄), 점검·벤치는 기본(조용)
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+    log.addHandler(_h)
+    log.setLevel(os.environ["LOG_LEVEL"])
+    log.propagate = False
 state = {}
 
 
@@ -236,8 +243,13 @@ def recommend(req: RecommendRequest):
 @app.post("/optimize", response_model=OptimizeResponse)
 def optimize(req: OptimizeRequest):
     """B2. 목표 거리 ±10% 안에서 점수 합이 최대인 장소 조합·순서 (OR-Tools). 못 찾으면 found = false"""
+    t = time.perf_counter()
     found, order, total_m, ov, stops = solve(req.targetKm, req.maxPlaces, req.timeLimitMs, req.placeIds, req.scores,
                                              req.distanceMatrixM, req.excludedCombos, req.nodeCoords)
+    # BE가 nodeCoords를 보내는지(왕복 줄이기·경유지가 켜졌는지)와 품질·시간을 로그로 확인 (통합 테스트)
+    log.info("optimize %.0fms target=%.1fkm places=%d excluded=%d nodeCoords=%s found=%s stops=%d waypoints=%d overlap=%s",
+             (time.perf_counter() - t) * 1000, req.targetKm, len(req.placeIds), len(req.excludedCombos), req.nodeCoords is not None,
+             found, len(stops), sum(s["type"] == "WAYPOINT" for s in stops), "-" if ov is None else f"{ov:.2f}")
     return {"found": found, "orderedPlaceIds": order, "totalKm": round(total_m / 1000, 2) if found else None,
             "overlapRatio": None if ov is None else round(ov, 2), "stops": stops}
 
